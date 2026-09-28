@@ -1,0 +1,101 @@
+name: PayPlug FunnelKit Connector CI
+### ---------|  CI workflow starting ---------| ###
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+      - 'release/**'
+    types: [opened, synchronize, reopened]
+  push:
+    branches:
+      - develop
+      - main
+      - 'release/**'
+
+jobs:
+  # -----------------------------------------------------------------------
+  # BUILD ZIP — QA on develop/release/**, production on main
+  # -----------------------------------------------------------------------
+  build-zip:
+    name: Build zip
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # ── Target environment ──────────────────────────────────────────────
+      # PR: the base branch it targets. Push: the branch itself.
+      # main -> prod, everything else (develop, release/**) -> qa.
+      - name: Determine target environment
+        id: target
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BRANCH="${{ github.base_ref }}"
+          else
+            BRANCH="${GITHUB_REF#refs/heads/}"
+          fi
+
+          if [ "$BRANCH" = "main" ]; then
+            echo "env=prod" >> "$GITHUB_OUTPUT"
+          else
+            echo "env=qa" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ── Environment injection ───────────────────────────────────────────
+      # Bakes a ready-to-use .env (see .env.example) so the zip works
+      # out of the box against the target environment. Never committed —
+      # it only exists in the zip artifact.
+      #
+      # PAYPLUG_FORCE_URLS=0 in both cases: this connector only reuses the
+      # payplug-woocommerce module's own API client (cf. payplug_fk_get_gateway()),
+      # it never talks to PayPlug's API directly. The QA zip is meant to be
+      # tested against the official QA build of that module, which is
+      # already QA end-to-end by default.
+      - name: Bake .env for ${{ steps.target.outputs.env }}
+        run: |
+          if [ "${{ steps.target.outputs.env }}" = "prod" ]; then
+            cat > .env <<'EOF'
+          PAYPLUG_ENV=prod
+          PAYPLUG_FORCE_URLS=0
+          EOF
+          else
+            cat > .env <<'EOF'
+          PAYPLUG_ENV=qa
+          PAYPLUG_FORCE_URLS=0
+          EOF
+          fi
+
+      # ── Artifact ─────────────────────────────────────────────────────────
+      # Staged into a directory rather than zipped by hand: actions/upload-artifact
+      # already wraps whatever it receives in a zip, so uploading a
+      # pre-made zip would give a zip-of-a-zip. Uploading a directory gives
+      # a single zip with the right payplug-funnelkit-connector/ structure,
+      # directly installable via the WordPress admin "Upload Plugin" screen.
+
+      - name: Extract plugin version
+        id: meta
+        run: |
+          VERSION=$(grep -oP "define\('PAYPLUG_FK_VERSION',\s*'\K[^']+" payplug-funnelkit-connector.php)
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Stage plugin files
+        run: |
+          STAGING="/tmp/staging/payplug-funnelkit-connector"
+          mkdir -p "$STAGING"
+
+          EXCLUDES=()
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            [[ "$line" =~ ^#.*$ || -z "$line" ]] && continue
+            EXCLUDES+=("--exclude=${line}")
+          done < .distignore
+
+          rsync -a "${EXCLUDES[@]}" . "$STAGING/"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: payplug-funnelkit-connector-${{ steps.meta.outputs.version }}-${{ steps.target.outputs.env }}
+          path: /tmp/staging/
+          retention-days: 7
