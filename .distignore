@@ -1,0 +1,12 @@
+# Fichiers exclus du zip généré par la CI (voir .github/workflows/ci.yml).
+.git
+.github
+.idea
+.distignore
+.gitignore
+.env.example
+SPEC-TECHNIQUE.md
+README.md
+.DS_Store
+Thumbs.db
+*.zip
