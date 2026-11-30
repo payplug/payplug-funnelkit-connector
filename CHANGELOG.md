@@ -1,6 +1,6 @@
 # Changelog — PayPlug × FunnelKit One-Click Upsell Connector
 
-## Unreleased
+## 1.2.2
 
 ### Texts translated to English
 

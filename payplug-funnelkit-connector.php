@@ -3,7 +3,7 @@
  * Plugin Name:       PayPlug – FunnelKit One-Click Upsell Connector
  * Plugin URI:        https://www.payplug.com/
  * Description:       Standalone connector that lets FunnelKit One-Click Upsells (WFOCU engine) charge the saved card of a PayPlug payment. It does not modify the PayPlug module: it hooks into the extension points of FunnelKit and of the PayPlug module.
- * Version:           1.2.1
+ * Version:           1.2.2
  * Author:            PayPlug
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -99,7 +99,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('PAYPLUG_FK_VERSION')) {
-    define('PAYPLUG_FK_VERSION', '1.2.1');
+    define('PAYPLUG_FK_VERSION', '1.2.2');
 }
 
 /**
