@@ -45,7 +45,7 @@ your store or easy to activate:
 | 1 | **FunnelKit Funnel Builder**, with the **One-Click Upsells** module (paid add-on) | Provides the post-purchase offer engine |
 | 2 | **PayPlug module for WooCommerce**, with card payments enabled, and the **"One Click Payment"** permission active on your PayPlug account | Contact your PayPlug representative if this permission isn't active on your account yet |
 
-Technical compatibility: WooCommerce 5.5 or later, PHP 7.2 or later.
+Technical compatibility: WordPress 5.7 or later, WooCommerce 5.5 or later, PHP 7.2 or later.
 
 ## Installation
 
@@ -111,3 +111,10 @@ touching any code.
 
 Simply deactivate and delete the plugin: it stores no persistent option and
 leaves no trace in your PayPlug or FunnelKit configuration.
+
+## Contribution and release
+
+- **Pull requests target `develop`**, never `main`. Do not push directly to `develop` or `main`. Branch from `develop` (for example `feature/PRE-xxxx_description`).
+- The CI (`.github/workflows/ci.yml`) builds the installable zip: QA from `develop` and `release/**`, production from `main`. It reads the version from `define('PAYPLUG_FK_VERSION', ...)`; the plugin header `Version:` must match it.
+- Release checklist: bump the version in the plugin header **and** in `PAYPLUG_FK_VERSION`, update `CHANGELOG.md`, merge to `main` through a reviewed pull request, take the production zip from the CI.
+- Test with the PayPlug module QA build, round amounts, and one click on "Place order" per test.
