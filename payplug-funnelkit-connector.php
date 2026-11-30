@@ -851,8 +851,8 @@ JS;
  */
 function payplug_fk_guard_duplicate_checkout()
 {
-    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce has already verified the checkout nonce when this action runs.
-    $method = isset($_POST['payment_method']) ? sanitize_text_field(wp_unslash($_POST['payment_method'])) : '';
+    // WooCommerce helper: reads, unslashes and cleans the posted value (the checkout nonce is verified by WooCommerce before this action).
+    $method = (string) wc_get_post_data_by_key('payment_method');
     if (PAYPLUG_FK_CARD_GATEWAY_ID !== $method || !function_exists('WC') || !WC()->session || !WC()->cart) {
         return;
     }
