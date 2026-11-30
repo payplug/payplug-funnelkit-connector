@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Texts translated to English
+
+- Plugin header description, every translatable string (admin notice, order notes, upsell error messages) and every `PayPlug FK connector:` log message.
+- Code comments are left in French (not user-facing). The text domain is unchanged.
+
 ### Fix: double click on "Place order" no longer creates two payments
 
 With the Payplug integrated payment form, a double click on the checkout button ran the checkout request twice: two orders, two Payplug payments, the second payment id overwriting the order's transaction id, and an upsell reading the wrong payment (reproduced on FunnelKit checkout: orders #102 paid and #103 unpaid).

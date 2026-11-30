@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       PayPlug – FunnelKit One-Click Upsell Connector
  * Plugin URI:        https://www.payplug.com/
- * Description:       Connecteur autonome activant les One-Click Upsells de FunnelKit (moteur WFOCU) avec la passerelle carte PayPlug. Ne modifie pas le module PayPlug : il se greffe via les points d'extension publics de FunnelKit et du module PayPlug.
+ * Description:       Standalone connector that lets FunnelKit One-Click Upsells (WFOCU engine) charge the saved card of a PayPlug payment. It does not modify the PayPlug module: it hooks into the extension points of FunnelKit and of the PayPlug module.
  * Version:           1.2.1
  * Author:            PayPlug
  * License:           GPL-2.0-or-later
@@ -293,7 +293,7 @@ function payplug_fk_prepare_parent_payment($payment_data, $order_id, $customer_d
 
     $payment_data['metadata']['fk_funnel'] = (string) WFOCU_Core()->data->get_funnel_id();
 
-    payplug_fk_log(sprintf('Commande #%s : tokenisation forcée (save_card + force_3ds) pour le funnel %s.', $order_id, $payment_data['metadata']['fk_funnel']));
+    payplug_fk_log(sprintf('Order #%s: card saving and 3-D Secure forced for funnel %s.', $order_id, $payment_data['metadata']['fk_funnel']));
 
     // Mode batching : on gèle l'IPN le temps du funnel (cf. mécanisme 3).
     if (payplug_fk_is_batching_on()) {
@@ -474,15 +474,15 @@ function payplug_fk_maybe_setup_funnel_on_return()
     // elle est en fait payée.
     if (!$order->is_paid() && 'wfocu-pri-order' !== $order->get_status()) {
         if (payplug_fk_confirm_payment_live($order)) {
-            payplug_fk_log(sprintf('Commande #%s : paiement confirmé en direct auprès de PayPlug (IPN pas encore arrivé).', $order_id));
+            payplug_fk_log(sprintf('Order #%s: payment confirmed live with PayPlug (IPN not received yet).', $order_id));
         } else {
-            payplug_fk_log(sprintf('Retour client sur la commande #%s : paiement non abouti, funnel non initié.', $order_id));
+            payplug_fk_log(sprintf('Customer return on order #%s: payment not completed, funnel not started.', $order_id));
 
             return;
         }
     }
 
-    payplug_fk_log(sprintf('Retour client sur la commande #%s : initiation du funnel.', $order_id));
+    payplug_fk_log(sprintf('Customer return on order #%s: starting the funnel.', $order_id));
 
     $wfocu_public->maybe_setup_upsell($order_id);
 
@@ -510,12 +510,12 @@ function payplug_fk_maybe_setup_funnel_on_return()
     $destination = $wfocu_public->maybe_redirect_to_upsell($fallback_url, $order);
 
     if (!is_string($destination) || $destination === $fallback_url) {
-        payplug_fk_log(sprintf('Commande #%s : funnel initié mais aucune offre éligible — page de remerciement normale.', $order_id));
+        payplug_fk_log(sprintf('Order #%s: funnel started but no eligible offer, normal thank-you page.', $order_id));
 
         return;
     }
 
-    payplug_fk_log(sprintf('Commande #%s : redirection vers l\'offre (%s).', $order_id, $destination));
+    payplug_fk_log(sprintf('Order #%s: redirecting to the offer (%s).', $order_id, $destination));
 
     wp_safe_redirect($destination);
     exit;
@@ -601,7 +601,7 @@ function payplug_fk_maybe_hold_ipn()
         return;
     }
 
-    payplug_fk_log(sprintf('IPN gelé pour la commande #%s (funnel en cours, transaction %s).', $order->get_id(), $resource['id']));
+    payplug_fk_log(sprintf('IPN held for order #%s (funnel running, transaction %s).', $order->get_id(), $resource['id']));
 
     if ('wfocu-pri-order' !== $order->get_status() && !in_array($order->get_status(), wc_get_is_paid_statuses(), true)) {
         WFOCU_Core()->orders->maybe_set_funnel_running_status($order);
@@ -645,11 +645,11 @@ function payplug_fk_replay_held_ipn($order, $status = '')
     try {
         $payment = $gateway->payplug_api->payment_retrieve($transaction_id);
         if ($payment) {
-            payplug_fk_log(sprintf('Rejeu de l\'IPN gelé pour la commande #%s (transaction %s).', $order->get_id(), $transaction_id));
+            payplug_fk_log(sprintf('Replaying the held IPN for order #%s (transaction %s).', $order->get_id(), $transaction_id));
             $gateway->response->process_payment($payment, false, 'ipn');
         }
     } catch (\Exception $e) {
-        payplug_fk_log('Rejeu IPN en échec : ' . $e->getMessage());
+        payplug_fk_log('IPN replay failed: ' . $e->getMessage());
     }
 
     payplug_fk_unlock_ipn($order);
@@ -926,6 +926,6 @@ add_action('admin_notices', function () {
         return;
     }
     echo '<div class="notice notice-warning"><p><strong>PayPlug – FunnelKit One-Click Upsell Connector</strong> : ';
-    echo esc_html__('FunnelKit One-Click Upsells et/ou le module PayPlug WooCommerce ne sont pas actifs. Le connecteur reste inerte.', 'payplug-funnelkit-connector');
+    echo esc_html__('FunnelKit One-Click Upsells and/or the PayPlug WooCommerce plugin are not active. The connector stays inactive.', 'payplug-funnelkit-connector');
     echo '</p></div>';
 });

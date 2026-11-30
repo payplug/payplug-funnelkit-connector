@@ -149,7 +149,7 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
             if ($payment && isset($payment->card) && null !== $payment->card && !empty($payment->card->id)) {
                 return (string) $payment->card->id;
             }
-            payplug_fk_log(sprintf('get_token : aucun alias de carte sur la transaction %s (save_card non appliqué au paiement parent ?).', $transaction_id));
+            payplug_fk_log(sprintf('get_token: no card alias on transaction %s (save_card not applied to the parent payment?).', $transaction_id));
         } catch (\Exception $e) {
             payplug_fk_log('get_token : ' . $e->getMessage());
         }
@@ -165,14 +165,14 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
     public function has_token($order)
     {
         if (false === $this->is_enabled($order)) {
-            payplug_fk_log('has_token : intégration PayPlug non activée dans les réglages OCU.');
+            payplug_fk_log('has_token: PayPlug integration not enabled in the OCU settings.');
 
             return false;
         }
 
         $token = $this->get_token($order);
         if (false === $token) {
-            payplug_fk_log('has_token : aucune carte PayPlug réutilisable sur la commande parente.');
+            payplug_fk_log('has_token: no reusable PayPlug card on the parent order.');
 
             return false;
         }
@@ -225,13 +225,13 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
                 // directement sur le moteur, qui la stocke dans $public->new_order.
                 if (!$new_order instanceof \WC_Order && isset(WFOCU_Core()->public->new_order)) {
                     $new_order = WFOCU_Core()->public->new_order;
-                    payplug_fk_log('process_charge : commande d\'offre récupérée via WFOCU_Public::$new_order.');
+                    payplug_fk_log('process_charge: offer order retrieved through WFOCU_Public::$new_order.');
                 }
 
                 if (!$new_order instanceof \WC_Order) {
-                    payplug_fk_log('Impossible de créer la commande d\'offre PayPlug.');
+                    payplug_fk_log('Could not create the PayPlug offer order.');
 
-                    return $this->handle_result(false, __('Création de la commande d\'offre impossible.', 'payplug-funnelkit-connector'));
+                    return $this->handle_result(false, __('Could not create the offer order.', 'payplug-funnelkit-connector'));
                 }
 
                 $payment = $this->generate_payplug_charge($new_order, $order);
@@ -244,8 +244,8 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
 
             if (!$payment || !$payment->__get('is_paid')) {
                 $is_successful = false;
-                $note          = __('Charge d\'upsell PayPlug non aboutie (paiement refusé ou authentification forte exigée hors-session). Offre déclinée sans débit.', 'payplug-funnelkit-connector');
-                payplug_fk_log(sprintf('Offre %s non payée pour la commande #%s (transaction %s).', $get_offer_id, $order->get_id(), $transaction_id));
+                $note          = __('PayPlug upsell charge failed (payment declined or strong authentication required off-session). Offer declined, nothing charged.', 'payplug-funnelkit-connector');
+                payplug_fk_log(sprintf('Offer %s not paid for order #%s (transaction %s).', $get_offer_id, $order->get_id(), $transaction_id));
                 $order->add_order_note($note . (empty($transaction_id) ? '' : ' (txn ' . $transaction_id . ')'));
 
                 if (false === $is_batching_on) {
@@ -255,7 +255,7 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
                 return $this->handle_result(false, $note);
             }
 
-            payplug_fk_log(sprintf('Offre %s payée pour la commande #%s (transaction %s).', $get_offer_id, $order->get_id(), $transaction_id));
+            payplug_fk_log(sprintf('Offer %s paid for order #%s (transaction %s).', $get_offer_id, $order->get_id(), $transaction_id));
 
             // Le paiement est abouti : WFOCU ne doit pas re-déclencher le funnel
             // quand WC_Order::payment_complete() sera appelé ci-dessous.
@@ -269,7 +269,7 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
 
                 $order->add_order_note(sprintf(
                     /* translators: 1: offer id, 2: transaction id */
-                    __('Offre d\'upsell acceptée | Offre %1$s (transaction PayPlug : %2$s)', 'payplug-funnelkit-connector'),
+                    __('Upsell offer accepted | Offer %1$s (PayPlug transaction: %2$s)', 'payplug-funnelkit-connector'),
                     $get_offer_id,
                     $transaction_id
                 ));
@@ -280,7 +280,7 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
             $is_successful = false;
             $order_note    = sprintf(
                 /* translators: 1: offer id, 2: error message */
-                __('Échec du paiement de l\'offre %1$s. Raison : %2$s', 'payplug-funnelkit-connector'),
+                __('Payment failed for offer %1$s. Reason: %2$s', 'payplug-funnelkit-connector'),
                 $get_offer_id,
                 $e->getMessage()
             );
@@ -309,17 +309,17 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
     {
         $source_order = $this->get_source_order($order);
         if (!$source_order instanceof \WC_Order) {
-            throw new \Exception(__('Commande source introuvable pour la charge PayPlug.', 'payplug-funnelkit-connector'));
+            throw new \Exception(__('Source order not found for the PayPlug charge.', 'payplug-funnelkit-connector'));
         }
 
         $gateway = payplug_fk_get_gateway();
         if (null === $gateway || empty($gateway->payplug_api)) {
-            throw new \Exception(__('Passerelle PayPlug indisponible ou non configurée.', 'payplug-funnelkit-connector'));
+            throw new \Exception(__('PayPlug gateway unavailable or not configured.', 'payplug-funnelkit-connector'));
         }
 
         $token = $this->get_token($source_order);
         if (false === $token) {
-            throw new \Exception(__('Aucune carte PayPlug enregistrée sur la commande parente.', 'payplug-funnelkit-connector'));
+            throw new \Exception(__('No PayPlug card saved on the parent order.', 'payplug-funnelkit-connector'));
         }
 
         // Montant + commande de référence pour l'API.
@@ -330,13 +330,13 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
             $charged_order = $source_order;
             $package       = WFOCU_Core()->data->get('_upsell_package');
             if (empty($package) || !isset($package['total'])) {
-                throw new \Exception(__('Montant de l\'offre d\'upsell introuvable.', 'payplug-funnelkit-connector'));
+                throw new \Exception(__('Upsell offer amount not found.', 'payplug-funnelkit-connector'));
             }
             $amount = $this->to_payplug_amount($package['total']);
         }
 
         if ($amount <= 0) {
-            throw new \Exception(__('Montant d\'upsell invalide.', 'payplug-funnelkit-connector'));
+            throw new \Exception(__('Invalid upsell amount.', 'payplug-funnelkit-connector'));
         }
 
         $return_url = esc_url_raw($charged_order->get_checkout_order_received_url());
@@ -374,7 +374,7 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
             $payment_data = apply_filters('payplug_gateway_payment_data', $payment_data, $charged_order->get_id(), [], $address_data);
         }
 
-        payplug_fk_log(sprintf('Charge d\'upsell PayPlug : commande #%s, %d %s.', $charged_order->get_id(), $amount, $payment_data['currency']));
+        payplug_fk_log(sprintf('PayPlug upsell charge: order #%s, %d %s.', $charged_order->get_id(), $amount, $payment_data['currency']));
 
         $payment = $gateway->payplug_api->payment_create($payment_data);
 
@@ -477,7 +477,7 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
                 esc_attr($offer_id),
                 esc_attr($total_charge),
                 esc_attr($transaction_id),
-                esc_html__('Paiement en attente', 'payplug-funnelkit-connector')
+                esc_html__('Payment pending', 'payplug-funnelkit-connector')
             );
         }
 
