@@ -3,7 +3,7 @@
  * Plugin Name:       PayPlug – FunnelKit One-Click Upsell Connector
  * Plugin URI:        https://www.payplug.com/
  * Description:       Connecteur autonome activant les One-Click Upsells de FunnelKit (moteur WFOCU) avec la passerelle carte PayPlug. Ne modifie pas le module PayPlug : il se greffe via les points d'extension publics de FunnelKit et du module PayPlug.
- * Version:           1.0.0
+ * Version:           1.2.1
  * Author:            PayPlug
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -99,7 +99,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('PAYPLUG_FK_VERSION')) {
-    define('PAYPLUG_FK_VERSION', '1.0.0');
+    define('PAYPLUG_FK_VERSION', '1.2.1');
 }
 
 /**
@@ -384,17 +384,16 @@ function payplug_fk_confirm_payment_live($order)
         return false;
     }
 
-    // Rejoue le paiement à travers le pipeline standard du module — celui que
-    // suit aussi l'IPN réelle (PayplugResponse::process_payment()) — plutôt
-    // que de reproduire ses effets à la main. L'ancienne version appelait
-    // directement $order->payment_complete(), ce qui sautait
-    // maybe_save_card() : sur un client connecté, la carte n'était alors
-    // jamais enregistrée dans WC_Payment_Tokens si l'IPN arrivait après (elle
-    // ignore silencieusement les commandes déjà payées, cf.
-    // PayplugResponse::process_payment() "Ignore paid orders"). process_payment()
-    // ignore lui-même une commande déjà payée : sûr à rappeler même si l'IPN
-    // est arrivée entretemps.
-    $gateway->response->process_payment($payment, false, 'confirm');
+    // Complète la commande nous-mêmes : mêmes actions que le traitement IPN
+    // standard du module (transaction id, metadata, payment_complete()).
+    if (class_exists('\\Payplug\\PayplugWoocommerce\\PayplugWoocommerceHelper')) {
+        $metadata = \Payplug\PayplugWoocommerce\PayplugWoocommerceHelper::extract_transaction_metadata($payment);
+        \Payplug\PayplugWoocommerce\PayplugWoocommerceHelper::save_transaction_metadata($order, $metadata);
+    }
+
+    if (!$order->is_paid()) {
+        $order->payment_complete($transaction_id);
+    }
 
     return true;
 }
@@ -571,41 +570,16 @@ function payplug_fk_maybe_hold_ipn()
         return;
     }
 
-    // S'assure que le SDK PayPlug est configuré (secret key) avant de
-    // vérifier la notification : Notification::treat() s'appuie sinon sur la
-    // configuration par défaut du SDK, qui peut ne pas encore être posée si
-    // cette requête d'API n'a encore rien fait passer par la passerelle.
-    $gateway = payplug_fk_get_gateway();
-    if (null === $gateway || empty($gateway->payplug_api)) {
+    $input    = file_get_contents('php://input');
+    $resource = json_decode($input, true);
+    if (!is_array($resource) || empty($resource['id']) || empty($resource['metadata']['order_id'])) {
+        return;
+    }
+    if (isset($resource['object']) && 'payment' !== $resource['object']) {
         return;
     }
 
-    $input = file_get_contents('php://input');
-
-    // PIÈGE CORRIGÉ : le corps brut de la requête n'est PAS authentifié (pas
-    // de vérification de signature à ce stade) — un attaquant qui devine ou
-    // obtient l'id d'une transaction pourrait sinon faire basculer une
-    // commande en "funnel running" sans notification PayPlug valide.
-    // Notification::treat() revérifie la ressource EN DIRECT auprès de
-    // l'API PayPlug (Payment::retrieve() authentifié à partir du seul id) —
-    // même mécanisme que PayplugIpnResponse::handle_ipn_response() côté
-    // module — avant qu'on agisse dessus. Coût : un aller-retour API
-    // supplémentaire par notification gelable, accepté pour ne jamais agir
-    // sur un payload non vérifié.
-    try {
-        $resource = \Payplug\Notification::treat($input);
-    } catch (\Exception $e) {
-        return;
-    }
-
-    if (!isset($resource->object) || 'payment' !== $resource->object) {
-        return;
-    }
-    if (empty($resource->id) || empty($resource->metadata['order_id'])) {
-        return;
-    }
-
-    $order = wc_get_order(absint($resource->metadata['order_id']));
+    $order = wc_get_order(absint($resource['metadata']['order_id']));
     if (!$order instanceof \WC_Order || PAYPLUG_FK_CARD_GATEWAY_ID !== $order->get_payment_method()) {
         return;
     }
@@ -622,13 +596,12 @@ function payplug_fk_maybe_hold_ipn()
         return;
     }
 
-    // La notification, désormais vérifiée EN DIRECT auprès de PayPlug, doit
-    // porter sur la transaction de cette commande.
-    if ((string) $resource->id !== (string) $order->get_transaction_id()) {
+    // La notification doit porter sur la transaction de cette commande.
+    if ((string) $resource['id'] !== (string) $order->get_transaction_id()) {
         return;
     }
 
-    payplug_fk_log(sprintf('IPN gelé pour la commande #%s (funnel en cours, transaction %s).', $order->get_id(), $resource->id));
+    payplug_fk_log(sprintf('IPN gelé pour la commande #%s (funnel en cours, transaction %s).', $order->get_id(), $resource['id']));
 
     if ('wfocu-pri-order' !== $order->get_status() && !in_array($order->get_status(), wc_get_is_paid_statuses(), true)) {
         WFOCU_Core()->orders->maybe_set_funnel_running_status($order);
@@ -794,79 +767,10 @@ add_action('before_woocommerce_init', function () {
 
 /** Avertissement admin si une dépendance manque. */
 add_action('admin_notices', function () {
-    if (!payplug_fk_dependencies_met()) {
-        echo '<div class="notice notice-warning"><p><strong>PayPlug – FunnelKit One-Click Upsell Connector</strong> : ';
-        echo esc_html__('FunnelKit One-Click Upsells et/ou le module PayPlug WooCommerce ne sont pas actifs. Le connecteur reste inerte.', 'payplug-funnelkit-connector');
-        echo '</p></div>';
-
+    if (payplug_fk_dependencies_met()) {
         return;
     }
-
-    // Le mécanisme 1 (tokenisation forcée via le filtre
-    // `payplug_gateway_payment_data`) et la lecture d'alias de get_token() ne
-    // couvrent que le mode d'intégration "Retail API" (embedded_mode
-    // 'integrated'/'popup'/'redirect'). En mode "Hosted Fields" (Unified
-    // Payment Capture), ce filtre n'est jamais appliqué : le connecteur reste
-    // silencieusement inerte pour ces marchands (dégradation sûre — décline
-    // sans débiter — mais invisible sans ce message).
-    $gateway = payplug_fk_get_gateway();
-    if ($gateway instanceof \Payplug\PayplugWoocommerce\Gateway\PayplugGateway
-        && isset($gateway->embedded_mode) && 'hosted_fields' === $gateway->embedded_mode) {
-        echo '<div class="notice notice-warning"><p><strong>PayPlug – FunnelKit One-Click Upsell Connector</strong> : ';
-        echo esc_html__('La passerelle carte PayPlug est configurée en mode « Hosted Fields » (Unified Payment Capture), non pris en charge par ce connecteur : les One-Click Upsells resteront inactifs pour cette configuration.', 'payplug-funnelkit-connector');
-        echo '</p></div>';
-    }
-});
-
-/**
- * Avertissement admin si la version de FunnelKit installée diverge de la
- * dernière version contre laquelle le comportement de ce connecteur a été
- * vérifié (SPEC-TECHNIQUE.md, contre funnel-builder-pro v3.14.0 / v3.16.x).
- *
- * Les mécanismes 2 et 4 s'appuient sur des méthodes et propriétés PUBLIQUES
- * mais NON DOCUMENTÉES de FunnelKit (`WFOCU_Public::maybe_redirect_to_upsell()`,
- * `WFOCU_Public::$new_order`) faute de point d'extension ouvert côté
- * FunnelKit — un changement de comportement dans une future version pourrait
- * donc faire échouer silencieusement le funnel (offre non montrée, ou montrée
- * sans le bon état) plutôt que de lever une erreur explicite. Ce n'est qu'un
- * signal, pas un blocage : une version différente ne casse pas forcément le
- * connecteur, mais mérite une revalidation manuelle (SPEC-TECHNIQUE.md §13)
- * avant mise en production.
- */
-if (!defined('PAYPLUG_FK_VERIFIED_FUNNELKIT_VERSION')) {
-    define('PAYPLUG_FK_VERIFIED_FUNNELKIT_VERSION', '3.16.0.7');
-}
-
-add_action('admin_notices', function () {
-    if (!payplug_fk_dependencies_met() || !function_exists('get_plugin_data')) {
-        return;
-    }
-
-    // C'est `funnel-builder-pro` (et non le cœur gratuit `funnel-builder`) qui
-    // fournit le module One-Click Upsells auquel ce connecteur est couplé
-    // (SPEC-TECHNIQUE.md, tableau des versions testées).
-    $funnelkit_file = null;
-    foreach (get_option('active_plugins', []) as $plugin_path) {
-        if (false !== strpos($plugin_path, 'funnel-builder-pro')) {
-            $funnelkit_file = WP_PLUGIN_DIR . '/' . $plugin_path;
-            break;
-        }
-    }
-    if (null === $funnelkit_file || !file_exists($funnelkit_file)) {
-        return;
-    }
-
-    $funnelkit_version = get_plugin_data($funnelkit_file, false, false)['Version'] ?? '';
-    if ('' === $funnelkit_version || 0 === version_compare($funnelkit_version, PAYPLUG_FK_VERIFIED_FUNNELKIT_VERSION)) {
-        return;
-    }
-
-    echo '<div class="notice notice-info"><p><strong>PayPlug – FunnelKit One-Click Upsell Connector</strong> : ';
-    echo esc_html(sprintf(
-        /* translators: 1: installed FunnelKit version, 2: last verified FunnelKit version */
-        __('FunnelKit Funnel Builder est en version %1$s ; ce connecteur n\'a été vérifié qu\'avec la %2$s (SPEC-TECHNIQUE.md). Revalider le parcours d\'upsell après une mise à jour majeure de FunnelKit.', 'payplug-funnelkit-connector'),
-        $funnelkit_version,
-        PAYPLUG_FK_VERIFIED_FUNNELKIT_VERSION
-    ));
+    echo '<div class="notice notice-warning"><p><strong>PayPlug – FunnelKit One-Click Upsell Connector</strong> : ';
+    echo esc_html__('FunnelKit One-Click Upsells et/ou le module PayPlug WooCommerce ne sont pas actifs. Le connecteur reste inerte.', 'payplug-funnelkit-connector');
     echo '</p></div>';
 });

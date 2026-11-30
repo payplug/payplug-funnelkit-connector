@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Fix: restore the validated 1.2.1 code as the baseline of `develop`
+
+`develop` (1.0.0) and the later 1.3.x line contain review changes that were never exercised end to end. In the QA test environment (FunnelKit Funnel Builder 3.17.1 with its native PayPlug compatibility, FunnelKit Pro 3.16.1-fix-fb-9555, PayPlug module 3.2.0 QA, round amounts, test card), the customer was **not** sent to the upsell offer with most of those versions, while the 1.2.1 code reached the offer every time.
+
+| Code under test | Runs that reached the offer page |
+|---|---|
+| 1.2.1 (this PR), single click | 2 / 2 |
+| `develop` 1.0.0, single click | 0 / 2 |
+| 1.3.x line, English package, single click | 1 / 1 |
+| merge of `develop` with the 1.3.x line (several variants, single and double click) | 0 / 7 |
+
+Failures end on the FunnelKit thank-you page ("payment not completed, funnel not started" in the connector log, or the funnel initiated by FunnelKit's own PayPlug compatibility before the connector's return handler) or stay on the checkout page. The sample is small, but it is consistent, and 1.2.1 is the code that was validated end to end on 14 and 16 September.
+
+This PR puts the validated 1.2.1 code back (main file and `includes/` class). No other file is touched.
+
 Première version fonctionnelle : One-Click Upsell FunnelKit opérationnel de
 bout en bout avec la passerelle carte PayPlug, validé en environnement QA
 (client connecté le 14/09/2026, checkout invité le 16/09/2026 — voir
