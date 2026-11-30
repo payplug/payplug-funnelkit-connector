@@ -211,25 +211,6 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
         $new_order       = null;
         $wfocu_public    = WFOCU_Public::get_instance();
 
-        // Verrou anti-double-débit : un double clic ou un rejeu (AJAX,
-        // navigateur) sur "Accepter l'offre" ne doit jamais déclencher deux
-        // charges PayPlug pour la même offre. On réutilise le verrou déjà
-        // utilisé par le module pour ses propres paiements carte
-        // (WooCommerceLock : INSERT IGNORE atomique sur wp_options), plutôt
-        // que d'en dupliquer un ; s'il n'est pas disponible (module trop
-        // ancien), on décline par prudence plutôt que de charger sans
-        // protection.
-        $lock_key = sprintf('fk_upsell_%d_%s', $order->get_id(), $get_offer_id);
-        $lock     = class_exists('\\Payplug\\PayplugWoocommerce\\Upc\\Adapters\\WooCommerceLock')
-            ? new \Payplug\PayplugWoocommerce\Upc\Adapters\WooCommerceLock()
-            : null;
-
-        if (null === $lock || !$lock->acquire($lock_key, 30)) {
-            payplug_fk_log(sprintf('Offre %s pour la commande #%s : verrou anti-double-débit indisponible ou déjà pris, offre déclinée sans tentative de charge.', $get_offer_id, $order->get_id()));
-
-            return $this->handle_result(false, __('Charge d\'upsell déjà en cours pour cette offre.', 'payplug-funnelkit-connector'));
-        }
-
         try {
             if (false === $is_batching_on) {
                 WFOCU_Core()->public->handle_new_order_creation_on_success($transaction_id, $get_funnel_id, $get_offer_id, false);
@@ -308,8 +289,6 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
             if (false === $is_batching_on) {
                 remove_action('wfocu_front_create_new_order_on_failure', [$wfocu_public, 'handle_new_order_creation_on_failure']);
             }
-        } finally {
-            $lock->release($lock_key);
         }
 
         return $this->handle_result($is_successful);
