@@ -8,7 +8,7 @@
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Requires PHP:      7.2
- * Requires at least: 5.5
+ * Requires at least: 5.7
  * Text Domain:       payplug-funnelkit-connector
  *
  * ---------------------------------------------------------------------------
@@ -720,6 +720,157 @@ function payplug_fk_fix_scheme_icons_css()
 add_action('wp_head', 'payplug_fk_fix_scheme_icons_css', 100);
 
 /* =========================================================================
+ *  6. DOUBLE-SUBMIT GUARD (double click on "Place order")
+ * ========================================================================= */
+
+/**
+ * Short lock helpers (same lock table as the Payplug module's own IPN
+ * processing, `Payplug\PayplugWoocommerce\Model\Lock`).
+ *
+ * @param string $key at most 50 characters
+ *
+ * @return int|false|true lock id to pass to payplug_fk_release_lock(), false when already taken,
+ *                        true when the module lock class is not available (no lock possible)
+ */
+if (!function_exists('payplug_fk_try_lock')) {
+    function payplug_fk_try_lock($key)
+    {
+        if (!class_exists('\\Payplug\\PayplugWoocommerce\\Helper\\Lock')) {
+            return true;
+        }
+
+        return \Payplug\PayplugWoocommerce\Helper\Lock::handle_insert(true, substr($key, 0, 50));
+    }
+}
+
+/**
+ * Releases a lock taken with payplug_fk_try_lock(). The module inserts a row on
+ * every attempt, including refused ones, so the rows of this key are removed too.
+ */
+if (!function_exists('payplug_fk_release_lock')) {
+    function payplug_fk_release_lock($lock_id, $key)
+    {
+        if (!class_exists('\\Payplug\\PayplugWoocommerce\\Model\\Lock')) {
+            return;
+        }
+        if (!empty($lock_id)) {
+            \Payplug\PayplugWoocommerce\Model\Lock::delete_lock($lock_id);
+        }
+        \Payplug\PayplugWoocommerce\Model\Lock::delete_lock_by_payment_id(substr($key, 0, 50));
+    }
+}
+
+/**
+ * Problem: with the Payplug integrated payment form, a double click on the
+ * "Place order" button runs the checkout request twice. Each request creates
+ * an order and a Payplug payment, and the second payment id overwrites the
+ * transaction id of the order. Result: two payments for one purchase, and an
+ * upsell that reads the wrong payment.
+ *
+ * Fix, in two layers that do not depend on each other:
+ *  - browser: ignore a second payment creation while the first is running;
+ *  - server: refuse a second Payplug checkout request for the same customer
+ *    and cart while the first one is still being processed.
+ *
+ * Neither layer touches the Payplug for WooCommerce plugin files.
+ */
+
+/**
+ * Browser side. Wraps IntegratedPayment.getPayment() (global object of the
+ * Payplug plugin): a second call within 15 seconds is ignored, unless the
+ * first attempt ended with an error (submit_error), which frees the guard so
+ * the customer can try again right away.
+ */
+function payplug_fk_print_double_submit_guard_js()
+{
+    if (is_admin() || !function_exists('wp_print_inline_script_tag')) {
+        return;
+    }
+
+    $js = <<<'JS'
+(function () {
+  var HOLD_MS = 15000;        // whole payment attempt (getPayment)
+  var SUBMIT_HOLD_MS = 1500;  // a second submit this soon is a double click
+  var submitBusyUntil = 0;
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form || !form.matches || !form.matches('form.woocommerce-checkout, form#order_review')) {
+      return;
+    }
+    var radio = document.getElementById('payment_method_payplug');
+    if (!radio || !radio.checked) {
+      return;
+    }
+    var now = Date.now();
+    if (now < submitBusyUntil) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    submitBusyUntil = now + SUBMIT_HOLD_MS;
+  }, true);
+  function patch() {
+    var ip = window.IntegratedPayment;
+    if (!ip || ip.__payplugFkGuard || typeof ip.getPayment !== 'function') {
+      return false;
+    }
+    ip.__payplugFkGuard = true;
+    var busyUntil = 0;
+    var getPayment = ip.getPayment;
+    ip.getPayment = function () {
+      var now = Date.now();
+      if (now < busyUntil) {
+        return;
+      }
+      busyUntil = now + HOLD_MS;
+      return getPayment.apply(this, arguments);
+    };
+    if (typeof ip.submit_error === 'function') {
+      var submitError = ip.submit_error;
+      ip.submit_error = function () {
+        busyUntil = 0;
+        return submitError.apply(this, arguments);
+      };
+    }
+    return true;
+  }
+  if (!patch()) {
+    document.addEventListener('DOMContentLoaded', patch);
+    window.addEventListener('load', patch);
+  }
+})();
+JS;
+
+    wp_print_inline_script_tag($js, ['id' => 'payplug-fk-double-submit-guard']);
+}
+
+/**
+ * Server side. Runs before WooCommerce creates the order. Takes a short lock
+ * per customer session and cart; it is released at the end of the request,
+ * so a later retry (after a declined card for example) is never blocked.
+ */
+function payplug_fk_guard_duplicate_checkout()
+{
+    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce has already verified the checkout nonce when this action runs.
+    $method = isset($_POST['payment_method']) ? sanitize_text_field(wp_unslash($_POST['payment_method'])) : '';
+    if (PAYPLUG_FK_CARD_GATEWAY_ID !== $method || !function_exists('WC') || !WC()->session || !WC()->cart) {
+        return;
+    }
+
+    $key     = 'fkco_' . md5(WC()->session->get_customer_id() . '|' . WC()->cart->get_cart_hash());
+    $lock_id = payplug_fk_try_lock($key);
+
+    if (false === $lock_id) {
+        payplug_fk_log('Duplicate checkout request refused (same customer and cart already being processed).');
+        wc_add_notice(__('Your order is already being processed. Please wait.', 'payplug-funnelkit-connector'), 'error');
+
+        return;
+    }
+
+    register_shutdown_function('payplug_fk_release_lock', $lock_id, $key);
+}
+
+/* =========================================================================
  *  BOOTSTRAP
  * ========================================================================= */
 
@@ -750,6 +901,10 @@ function payplug_fk_bootstrap()
     // 3. Gel puis rejeu de l'IPN pendant le funnel.
     add_action('woocommerce_api_paypluggateway', 'payplug_fk_maybe_hold_ipn', -1);
     add_action('wfocu_after_normalize_order_status', 'payplug_fk_replay_held_ipn', 10, 2);
+
+    // 6. Double-click guard (browser + server).
+    add_action('wp_footer', 'payplug_fk_print_double_submit_guard_js', 100);
+    add_action('woocommerce_checkout_process', 'payplug_fk_guard_duplicate_checkout', 1);
 
     // Instancie l'intégration (enregistre ses propres hooks WFOCU).
     WFOCU_Gateway_Integration_Payplug::get_instance();
