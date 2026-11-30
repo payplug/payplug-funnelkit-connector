@@ -16,7 +16,7 @@ Cause: the Payplug module intercepts the form submit before WooCommerce (`stopIm
 Fix, two independent layers, no change to the Payplug module:
 
 - Browser: a second form submit within 1.5 seconds is swallowed before the Payplug validation runs (a second validation while the first payment is being paid left the page stuck), and `IntegratedPayment.getPayment()` is wrapped; a second call within 15 seconds is ignored unless the first attempt ended in an error (`submit_error` frees the guard).
-- Server: a short lock per customer session and cart on `woocommerce_checkout_process` refuses a second Payplug checkout request while the first one runs; released at the end of the request.
+- Server: a short lock per customer session and cart on `woocommerce_checkout_process` refuses a second Payplug checkout request while the first one runs; released at the end of the request. The posted payment method is read with `wc_get_post_data_by_key()` (no direct `$_POST` access).
 - Requires WordPress 5.7 (`wp_print_inline_script_tag`).### Fix: restore the validated 1.2.1 code as the baseline of `develop`
 
 `develop` (1.0.0) and the later 1.3.x line contain review changes that were never exercised end to end. In the QA test environment (FunnelKit Funnel Builder 3.17.1 with its native PayPlug compatibility, FunnelKit Pro 3.16.1-fix-fb-9555, PayPlug module 3.2.0 QA, round amounts, test card), the customer was **not** sent to the upsell offer with most of those versions, while the 1.2.1 code reached the offer every time.
