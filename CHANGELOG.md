@@ -2,7 +2,17 @@
 
 ## Unreleased
 
-### Fix: restore the validated 1.2.1 code as the baseline of `develop`
+### Fix: double click on "Place order" no longer creates two payments
+
+With the Payplug integrated payment form, a double click on the checkout button ran the checkout request twice: two orders, two Payplug payments, the second payment id overwriting the order's transaction id, and an upsell reading the wrong payment (reproduced on FunnelKit checkout: orders #102 paid and #103 unpaid).
+
+Cause: the Payplug module intercepts the form submit before WooCommerce (`stopImmediatePropagation`), so WooCommerce's `.processing` guard never runs, and it relies only on the `blockUI` overlay to stop a second click. FunnelKit's checkout CSS hides that overlay (`body #wfacp_checkout_form .blockUI.blockOverlay { display: none; }`), so the button stays clickable.
+
+Fix, two independent layers, no change to the Payplug module:
+
+- Browser: a second form submit within 1.5 seconds is swallowed before the Payplug validation runs (a second validation while the first payment is being paid left the page stuck), and `IntegratedPayment.getPayment()` is wrapped; a second call within 15 seconds is ignored unless the first attempt ended in an error (`submit_error` frees the guard).
+- Server: a short lock per customer session and cart on `woocommerce_checkout_process` refuses a second Payplug checkout request while the first one runs; released at the end of the request.
+- Requires WordPress 5.7 (`wp_print_inline_script_tag`).### Fix: restore the validated 1.2.1 code as the baseline of `develop`
 
 `develop` (1.0.0) and the later 1.3.x line contain review changes that were never exercised end to end. In the QA test environment (FunnelKit Funnel Builder 3.17.1 with its native PayPlug compatibility, FunnelKit Pro 3.16.1-fix-fb-9555, PayPlug module 3.2.0 QA, round amounts, test card), the customer was **not** sent to the upsell offer with most of those versions, while the 1.2.1 code reached the offer every time.
 
