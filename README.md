@@ -1,4 +1,4 @@
-# PayPlug – FunnelKit One-Click Upsell Connector
+# Payplug for FunnelKit One-Click Upsell
 
 **Turn every order into an extra sale** — with zero friction for your
 customer, and zero risk for you.
@@ -51,7 +51,7 @@ Technical compatibility: WordPress 5.7 or later, WooCommerce 5.5 or later, PHP 7
 
 1. Upload the `payplug-funnelkit-connector/` folder to `wp-content/plugins/`
    on your WordPress install.
-2. Activate **"PayPlug – FunnelKit One-Click Upsell Connector"** from the
+2. Activate **"Payplug for FunnelKit One-Click Upsell"** from the
    **Plugins** menu.
 3. That's it: PayPlug automatically appears as an available payment method
    for your One-Click Upsells offers, no extra setting to check.
@@ -116,5 +116,6 @@ leaves no trace in your PayPlug or FunnelKit configuration.
 
 - **Pull requests target `develop`**, never `main`. Do not push directly to `develop` or `main`. Branch from `develop` (for example `feature/PRE-xxxx_description`).
 - The CI (`.github/workflows/ci.yml`) builds the installable zip: QA from `develop` and `release/**`, production from `main`. It reads the version from `define('PAYPLUG_FK_VERSION', ...)`; the plugin header `Version:` must match it.
+- **WordPress.org release:** the CI zip contains a baked `.env` and `mu-plugins/`, which WordPress.org does not accept. Build the clean zip with `bin/build-wporg-zip.sh` (output: `dist/payplug-funnelkit-connector-<version>.zip`), check the `Contributors:` and `Tested up to:` lines of `readme.txt`, and submit that zip.
 - Release checklist: bump the version in the plugin header **and** in `PAYPLUG_FK_VERSION`, update `CHANGELOG.md`, merge to `main` through a reviewed pull request, take the production zip from the CI.
 - Test with the PayPlug module QA build, round amounts, and one click on "Place order" per test.
