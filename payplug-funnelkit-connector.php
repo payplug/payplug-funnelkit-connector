@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name:       PayPlug – FunnelKit One-Click Upsell Connector
+ * Plugin Name:       Payplug for FunnelKit One-Click Upsell
  * Plugin URI:        https://www.payplug.com/
  * Description:       Standalone connector that lets FunnelKit One-Click Upsells (WFOCU engine) charge the saved card of a PayPlug payment. It does not modify the PayPlug module: it hooks into the extension points of FunnelKit and of the PayPlug module.
  * Version:           1.2.2
@@ -9,6 +9,7 @@
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Requires PHP:      7.2
  * Requires at least: 5.7
+ * Requires Plugins:  woocommerce
  * Text Domain:       payplug-funnelkit-connector
  *
  * ---------------------------------------------------------------------------
@@ -925,7 +926,7 @@ add_action('admin_notices', function () {
     if (payplug_fk_dependencies_met()) {
         return;
     }
-    echo '<div class="notice notice-warning"><p><strong>PayPlug – FunnelKit One-Click Upsell Connector</strong> : ';
+    echo '<div class="notice notice-warning"><p><strong>Payplug for FunnelKit One-Click Upsell</strong> : ';
     echo esc_html__('FunnelKit One-Click Upsells and/or the PayPlug WooCommerce plugin are not active. The connector stays inactive.', 'payplug-funnelkit-connector');
     echo '</p></div>';
 });

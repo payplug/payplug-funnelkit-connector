@@ -2,6 +2,13 @@
 
 ## 1.2.2
 
+### Packaging for the WordPress.org release
+
+- Plugin name is now "Payplug for FunnelKit One-Click Upsell" (FunnelKit is a third-party trademark, so the name follows the "X for Y" form). The slug, folder name and text domain are unchanged.
+- `Requires Plugins: woocommerce` header.
+- `readme.txt` in WordPress.org format.
+- `bin/build-wporg-zip.sh` builds a clean zip (no `.env`, no `mu-plugins/`, no dev files); `bin/` and `dist/` are left out of the CI zips.
+
 ### Texts translated to English
 
 - Plugin header description, every translatable string (admin notice, order notes, upsell error messages) and every `PayPlug FK connector:` log message.
