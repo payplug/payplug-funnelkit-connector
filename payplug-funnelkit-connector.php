@@ -116,6 +116,12 @@ if (!defined('PAYPLUG_FK_HOLD_IPN_META')) {
     define('PAYPLUG_FK_HOLD_IPN_META', '_wfocu_payplug_hold_ipn');
 }
 
+// How long an IPN can be held while the funnel runs (seconds). After that the
+// module processes it normally, so a notification is never held indefinitely.
+if (!defined('PAYPLUG_FK_HOLD_IPN_TTL')) {
+    define('PAYPLUG_FK_HOLD_IPN_TTL', 30 * MINUTE_IN_SECONDS);
+}
+
 /**
  * Vérifie que les deux dépendances sont actives.
  *
@@ -385,15 +391,58 @@ function payplug_fk_confirm_payment_live($order)
         return false;
     }
 
-    // Complète la commande nous-mêmes : mêmes actions que le traitement IPN
-    // standard du module (transaction id, metadata, payment_complete()).
-    if (class_exists('\\Payplug\\PayplugWoocommerce\\PayplugWoocommerceHelper')) {
-        $metadata = \Payplug\PayplugWoocommerce\PayplugWoocommerceHelper::extract_transaction_metadata($payment);
-        \Payplug\PayplugWoocommerce\PayplugWoocommerceHelper::save_transaction_metadata($order, $metadata);
+    // The payment must be the one of this order: same order id, currency and
+    // amount (in cents) as the order. Otherwise the order is not completed.
+    $payment_order_id = isset($payment->metadata['order_id']) ? absint($payment->metadata['order_id']) : 0;
+    if ($payment_order_id !== (int) $order->get_id()
+        || 0 !== strcasecmp((string) $payment->currency, (string) $order->get_currency())
+        || (int) $payment->amount !== (int) round(((float) $order->get_total()) * 100)
+    ) {
+        payplug_fk_log(sprintf('confirm_payment_live: payment %s does not match order #%s (order id, currency or amount), order not completed.', $transaction_id, $order->get_id()));
+
+        return false;
     }
 
-    if (!$order->is_paid()) {
-        $order->payment_complete($transaction_id);
+    // Same lock key as the module's IPN processing (the payment id), so that
+    // this completion and a concurrent IPN do not run together. When the IPN
+    // holds the lock it is completing the order: wait a few seconds for it.
+    // If it is still running after that, the payment is verified as paid and
+    // matching the order (above), so the order is completed here anyway:
+    // giving up would send the customer to the thank-you page without the
+    // offer. payment_complete() below only runs when the order is not paid.
+    $lock_id = payplug_fk_try_lock((string) $transaction_id);
+    if (false === $lock_id) {
+        for ($i = 0; $i < 6; $i++) {
+            usleep(500000);
+            $fresh = wc_get_order($order->get_id());
+            if ($fresh instanceof \WC_Order && $fresh->is_paid()) {
+                return true;
+            }
+        }
+        payplug_fk_log(sprintf('confirm_payment_live: IPN of payment %s still running after 3 s, completing order #%s here.', $transaction_id, $order->get_id()));
+    }
+
+    try {
+        // Reload: the IPN may have completed the order before we got the lock.
+        $fresh = wc_get_order($order->get_id());
+        if ($fresh instanceof \WC_Order && $fresh->is_paid()) {
+            return true;
+        }
+
+        // Complète la commande nous-mêmes : mêmes actions que le traitement IPN
+        // standard du module (transaction id, metadata, payment_complete()).
+        if (class_exists('\\Payplug\\PayplugWoocommerce\\PayplugWoocommerceHelper')) {
+            $metadata = \Payplug\PayplugWoocommerce\PayplugWoocommerceHelper::extract_transaction_metadata($payment);
+            \Payplug\PayplugWoocommerce\PayplugWoocommerceHelper::save_transaction_metadata($order, $metadata);
+        }
+
+        if (!$order->is_paid()) {
+            $order->payment_complete($transaction_id);
+        }
+    } finally {
+        if (false !== $lock_id) {
+            payplug_fk_release_lock($lock_id, (string) $transaction_id);
+        }
     }
 
     return true;
@@ -534,7 +583,7 @@ function payplug_fk_lock_ipn($order)
     if (!$order instanceof \WC_Order) {
         return;
     }
-    set_transient('wfocu_hold_ipn_payplug_' . $order->get_id(), 'yes', 5 * MINUTE_IN_SECONDS);
+    set_transient('wfocu_hold_ipn_payplug_' . $order->get_id(), 'yes', PAYPLUG_FK_HOLD_IPN_TTL);
     $order->update_meta_data(PAYPLUG_FK_HOLD_IPN_META, 'yes');
     $order->save_meta_data();
 }
@@ -555,15 +604,17 @@ function payplug_fk_unlock_ipn($order)
 /**
  * Hooké en priorité -1 sur l'endpoint IPN du module PayPlug.
  *
- * Si la commande porte le drapeau de gel ET que le transient de 5 minutes (ou
- * l'id de funnel en meta) est présent ET que la notification concerne bien la
+ * Si la commande porte le drapeau de gel ET que le transient de gel (30 minutes,
+ * PAYPLUG_FK_HOLD_IPN_TTL) est présent ET que la notification concerne bien la
  * transaction de cette commande : on ne laisse pas l'IPN compléter la commande
  * pendant que le funnel tourne — on bascule la commande au statut
  * "funnel running" et on sort. Le rejeu a lieu dans
  * payplug_fk_replay_held_ipn(), une fois le funnel terminé.
  *
  * Les trois conditions cumulées garantissent qu'on ne bloque jamais un IPN
- * indéfiniment.
+ * plus longtemps que le transient. Le corps de la notification n'est pas
+ * authentifié : il ne sert qu'à retrouver la commande, et le changement de
+ * statut n'a lieu qu'après relecture du paiement chez PayPlug (is_paid).
  */
 function payplug_fk_maybe_hold_ipn()
 {
@@ -589,8 +640,7 @@ function payplug_fk_maybe_hold_ipn()
         return;
     }
 
-    $has_window = get_transient('wfocu_hold_ipn_payplug_' . $order->get_id())
-        || !empty($order->get_meta('_wfocu_funnel_id', true));
+    $has_window = get_transient('wfocu_hold_ipn_payplug_' . $order->get_id());
     if (!$has_window) {
         payplug_fk_unlock_ipn($order);
 
@@ -602,11 +652,29 @@ function payplug_fk_maybe_hold_ipn()
         return;
     }
 
-    payplug_fk_log(sprintf('IPN held for order #%s (funnel running, transaction %s).', $order->get_id(), $resource['id']));
-
     if ('wfocu-pri-order' !== $order->get_status() && !in_array($order->get_status(), wc_get_is_paid_statuses(), true)) {
+        // The body is not authenticated: read the payment of the order again at
+        // PayPlug and change the status only if it is really paid. Otherwise
+        // the notification is not held and the module processes it normally.
+        $gateway = payplug_fk_get_gateway();
+        try {
+            $payment = (null !== $gateway && !empty($gateway->payplug_api))
+                ? $gateway->payplug_api->payment_retrieve($order->get_transaction_id())
+                : null;
+        } catch (\Exception $e) {
+            payplug_fk_log('maybe_hold_ipn: ' . $e->getMessage());
+            $payment = null;
+        }
+        if (!$payment || !$payment->__get('is_paid')) {
+            payplug_fk_log(sprintf('IPN for order #%s not held: payment not confirmed as paid at PayPlug.', $order->get_id()));
+
+            return;
+        }
+
         WFOCU_Core()->orders->maybe_set_funnel_running_status($order);
     }
+
+    payplug_fk_log(sprintf('IPN held for order #%s (funnel running, transaction %s).', $order->get_id(), $resource['id']));
 
     status_header(200);
     exit;
@@ -725,39 +793,65 @@ add_action('wp_head', 'payplug_fk_fix_scheme_icons_css', 100);
  * ========================================================================= */
 
 /**
- * Short lock helpers (same lock table as the Payplug module's own IPN
- * processing, `Payplug\PayplugWoocommerce\Model\Lock`).
+ * Short lock helpers, on the lock table of the Payplug module
+ * (`Payplug\PayplugWoocommerce\Model\Lock`, also used by its IPN processing).
+ *
+ * The row is inserted first, then the older rows of the same key are looked
+ * at. Only the lowest id wins, so two simultaneous requests never both lose.
+ * A refused request deletes its own row. A row older than 2 minutes (killed
+ * worker) is ignored, so a crash never blocks a customer.
  *
  * @param string $key at most 50 characters
  *
- * @return int|false|true lock id to pass to payplug_fk_release_lock(), false when already taken,
- *                        true when the module lock class is not available (no lock possible)
+ * @return int|false|true lock id to pass to payplug_fk_release_lock(), false when
+ *                        already taken, true when the module lock class is not
+ *                        available (no lock possible, the caller carries on)
  */
 if (!function_exists('payplug_fk_try_lock')) {
     function payplug_fk_try_lock($key)
     {
-        if (!class_exists('\\Payplug\\PayplugWoocommerce\\Helper\\Lock')) {
+        global $wpdb;
+
+        if (!class_exists('\\Payplug\\PayplugWoocommerce\\Model\\Lock')) {
             return true;
         }
 
-        return \Payplug\PayplugWoocommerce\Helper\Lock::handle_insert(true, substr($key, 0, 50));
+        $key     = substr($key, 0, 50);
+        $lock_id = (int) \Payplug\PayplugWoocommerce\Model\Lock::insert_lock($key);
+        if ($lock_id <= 0) {
+            return true;
+        }
+
+        $table = $wpdb->base_prefix . 'woocommerce_payplug_lock';
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $older = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE payment_id = %s AND id < %d AND created > (NOW() - INTERVAL 120 SECOND) LIMIT 1", $key, $lock_id));
+        if (!empty($older)) {
+            \Payplug\PayplugWoocommerce\Model\Lock::delete_lock($lock_id);
+
+            return false;
+        }
+
+        return $lock_id;
     }
 }
 
 /**
- * Releases a lock taken with payplug_fk_try_lock(). The module inserts a row on
- * every attempt, including refused ones, so the rows of this key are removed too.
+ * Releases a lock taken with payplug_fk_try_lock(). With $key, every row of
+ * that key is removed too (the module's own protocol for a payment id, where
+ * a concurrent IPN leaves a "waiting" row).
  */
 if (!function_exists('payplug_fk_release_lock')) {
-    function payplug_fk_release_lock($lock_id, $key)
+    function payplug_fk_release_lock($lock_id, $key = '')
     {
         if (!class_exists('\\Payplug\\PayplugWoocommerce\\Model\\Lock')) {
             return;
         }
-        if (!empty($lock_id)) {
+        if (is_numeric($lock_id) && $lock_id > 0) {
             \Payplug\PayplugWoocommerce\Model\Lock::delete_lock($lock_id);
         }
-        \Payplug\PayplugWoocommerce\Model\Lock::delete_lock_by_payment_id(substr($key, 0, 50));
+        if ('' !== $key) {
+            \Payplug\PayplugWoocommerce\Model\Lock::delete_lock_by_payment_id(substr($key, 0, 50));
+        }
     }
 }
 
@@ -778,9 +872,11 @@ if (!function_exists('payplug_fk_release_lock')) {
 
 /**
  * Browser side. Wraps IntegratedPayment.getPayment() (global object of the
- * Payplug plugin): a second call within 15 seconds is ignored, unless the
- * first attempt ended with an error (submit_error), which frees the guard so
- * the customer can try again right away.
+ * Payplug plugin): a second call within 10 seconds is ignored, unless the
+ * first attempt ended with an error, which frees the guard so the customer can
+ * try again right away (payment error, failed request, WooCommerce checkout
+ * error, page shown again from the browser history). A second form submit
+ * within 1.5 seconds is swallowed before the Payplug validation runs.
  */
 function payplug_fk_print_double_submit_guard_js()
 {
@@ -790,9 +886,14 @@ function payplug_fk_print_double_submit_guard_js()
 
     $js = <<<'JS'
 (function () {
-  var HOLD_MS = 15000;        // whole payment attempt (getPayment)
+  var HOLD_MS = 10000;        // whole payment attempt (getPayment)
   var SUBMIT_HOLD_MS = 1500;  // a second submit this soon is a double click
   var submitBusyUntil = 0;
+  var busyUntil = 0;
+  function release() {
+    submitBusyUntil = 0;
+    busyUntil = 0;
+  }
   document.addEventListener('submit', function (e) {
     var form = e.target;
     if (!form || !form.matches || !form.matches('form.woocommerce-checkout, form#order_review')) {
@@ -813,10 +914,9 @@ function payplug_fk_print_double_submit_guard_js()
   function patch() {
     var ip = window.IntegratedPayment;
     if (!ip || ip.__payplugFkGuard || typeof ip.getPayment !== 'function') {
-      return false;
+      return !!(ip && ip.__payplugFkGuard);
     }
     ip.__payplugFkGuard = true;
-    var busyUntil = 0;
     var getPayment = ip.getPayment;
     ip.getPayment = function () {
       var now = Date.now();
@@ -829,15 +929,38 @@ function payplug_fk_print_double_submit_guard_js()
     if (typeof ip.submit_error === 'function') {
       var submitError = ip.submit_error;
       ip.submit_error = function () {
-        busyUntil = 0;
+        release();
         return submitError.apply(this, arguments);
       };
     }
     return true;
   }
+  // The guard is freed on every way out of a failed attempt, so the button
+  // never stays dead: payment error, failed request, WooCommerce checkout
+  // error, or the page shown again from the browser history (back button).
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) {
+      release();
+    }
+  });
+  if (window.jQuery) {
+    window.jQuery(document.body).on('checkout_error', release);
+    window.jQuery(document).on('ajaxError', function (ev, xhr, settings) {
+      var params = window.payplug_integrated_payment_params || {};
+      var url = settings && settings.url;
+      if (url && (url === params.ajax_url || url === params.order_review_url)) {
+        release();
+      }
+    });
+  }
+  // IntegratedPayment can be defined after this script: try again for 20 s.
   if (!patch()) {
-    document.addEventListener('DOMContentLoaded', patch);
-    window.addEventListener('load', patch);
+    var tries = 0;
+    var timer = setInterval(function () {
+      if (patch() || ++tries > 80) {
+        clearInterval(timer);
+      }
+    }, 250);
   }
 })();
 JS;
@@ -868,7 +991,7 @@ function payplug_fk_guard_duplicate_checkout()
         return;
     }
 
-    register_shutdown_function('payplug_fk_release_lock', $lock_id, $key);
+    register_shutdown_function('payplug_fk_release_lock', $lock_id);
 }
 
 /* =========================================================================

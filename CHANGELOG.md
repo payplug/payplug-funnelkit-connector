@@ -22,9 +22,17 @@ Cause: the Payplug module intercepts the form submit before WooCommerce (`stopIm
 
 Fix, two independent layers, no change to the Payplug module:
 
-- Browser: a second form submit within 1.5 seconds is swallowed before the Payplug validation runs (a second validation while the first payment is being paid left the page stuck), and `IntegratedPayment.getPayment()` is wrapped; a second call within 15 seconds is ignored unless the first attempt ended in an error (`submit_error` frees the guard).
-- Server: a short lock per customer session and cart on `woocommerce_checkout_process` refuses a second Payplug checkout request while the first one runs; released at the end of the request. The posted payment method is read with `wc_get_post_data_by_key()` (no direct `$_POST` access).
-- Requires WordPress 5.7 (`wp_print_inline_script_tag`).### Fix: restore the validated 1.2.1 code as the baseline of `develop`
+- Browser: a second form submit within 1.5 seconds is swallowed before the Payplug validation runs (a second validation while the first payment is being paid left the page stuck), and `IntegratedPayment.getPayment()` is wrapped; a second call within 10 seconds is ignored unless the first attempt ended in an error (payment error, failed request, WooCommerce checkout error, page shown again from the browser history). The patch is retried for 20 seconds if `IntegratedPayment` is defined after the script.
+- Server: a short lock per customer session and cart on `woocommerce_checkout_process` refuses a second Payplug checkout request while the first one runs; released at the end of the request. Only the lowest lock id wins, a refused request deletes its own row, and a row older than 2 minutes is ignored (a killed worker never blocks a customer). The posted payment method is read with `wc_get_post_data_by_key()` (no direct `$_POST` access).
+- Requires WordPress 5.7 (`wp_print_inline_script_tag`).
+
+### Review fixes (PR review)
+
+- Upsell charge: a lock per order and offer (same lock table as the Payplug module, key `fkup_<order>_<offer>`) is taken before the charge and released in `finally`, so a double click or a replayed request on "Accept offer" cannot charge the saved card twice. A request that does not get the lock is declined without any charge attempt. The Payplug module's own lock protects an existing payment id (IPN and return), not the creation of this charge.
+- IPN hold: the hold now depends on the 30 minute transient only (`PAYPLUG_FK_HOLD_IPN_TTL`), no longer on the permanent `_wfocu_funnel_id` meta. The status change to "funnel running" happens only after the payment of the order is read again at Payplug and is paid; the unauthenticated notification body is used only to find the order.
+- Live payment confirmation: the Payplug payment must match the order (order id, currency, amount) before the order is completed, and the completion takes the same lock as the module's IPN processing (key: the payment id). If the IPN is still running after 3 seconds, the order is completed here anyway, so the customer still reaches the offer.
+
+### Fix: restore the validated 1.2.1 code as the baseline of `develop`
 
 `develop` (1.0.0) and the later 1.3.x line contain review changes that were never exercised end to end. In the QA test environment (FunnelKit Funnel Builder 3.17.1 with its native PayPlug compatibility, FunnelKit Pro 3.16.1-fix-fb-9555, PayPlug module 3.2.0 QA, round amounts, test card), the customer was **not** sent to the upsell offer with most of those versions, while the 1.2.1 code reached the offer every time.
 

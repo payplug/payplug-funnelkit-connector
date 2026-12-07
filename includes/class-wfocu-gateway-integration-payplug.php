@@ -211,6 +211,21 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
         $new_order       = null;
         $wfocu_public    = WFOCU_Public::get_instance();
 
+        // Anti double charge lock: a double click or a replayed request (AJAX,
+        // browser) on "Accept offer" must never trigger two PayPlug charges for
+        // the same offer. The charge below is a merchant-initiated payment
+        // creation, which is not idempotent. Same lock table as the PayPlug
+        // module (see payplug_fk_try_lock()). A request that does not get the
+        // lock is declined without any charge attempt.
+        $lock_key = sprintf('fkup_%d_%s', $order->get_id(), $get_offer_id);
+        $lock_id  = payplug_fk_try_lock($lock_key);
+
+        if (false === $lock_id) {
+            payplug_fk_log(sprintf('Offer %s for order #%s: a charge is already running for this offer, request declined without any charge attempt.', $get_offer_id, $order->get_id()));
+
+            return $this->handle_result(false, __('An upsell charge is already in progress for this offer.', 'payplug-funnelkit-connector'));
+        }
+
         try {
             if (false === $is_batching_on) {
                 WFOCU_Core()->public->handle_new_order_creation_on_success($transaction_id, $get_funnel_id, $get_offer_id, false);
@@ -289,6 +304,8 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
             if (false === $is_batching_on) {
                 remove_action('wfocu_front_create_new_order_on_failure', [$wfocu_public, 'handle_new_order_creation_on_failure']);
             }
+        } finally {
+            payplug_fk_release_lock($lock_id);
         }
 
         return $this->handle_result($is_successful);
