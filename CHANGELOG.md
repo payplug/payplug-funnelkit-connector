@@ -6,6 +6,7 @@
 
 - Plugin name is now "Payplug for FunnelKit One-Click Upsell" (FunnelKit is a third-party trademark, so the name follows the "X for Y" form). The slug, folder name and text domain are unchanged.
 - `Requires Plugins: woocommerce` header.
+- Text domain is now `payplug-for-funnelkit-one-click-upsell`, the slug WordPress.org derives from the plugin name (Plugin Check requires the two to match). The main file keeps its name; `bin/build-wporg-zip.sh` names the zip folder after the new slug.
 - `readme.txt` in WordPress.org format.
 - `bin/build-wporg-zip.sh` builds a clean zip (no `.env`, no `mu-plugins/`, no dev files); `bin/` and `dist/` are left out of the CI zips.
 

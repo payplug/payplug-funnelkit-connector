@@ -2,15 +2,17 @@
 #
 # Builds the zip to submit to WordPress.org: the plugin files only, without
 # the QA/production switch (.env, mu-plugins/), dev files or docs listed in
-# .distignore. Output: dist/payplug-funnelkit-connector-<version>.zip
+# .distignore. Output: dist/payplug-for-funnelkit-one-click-upsell-<version>.zip
 #
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-SLUG="payplug-funnelkit-connector"
-HEADER_VERSION=$(grep -oE "^ \* Version:[[:space:]]+[0-9][^[:space:]]*" "$SLUG.php" | grep -oE "[0-9][^[:space:]]*")
-CONST_VERSION=$(grep -oE "define\('PAYPLUG_FK_VERSION',[[:space:]]*'[^']+'" "$SLUG.php" | grep -oE "'[^']+'$" | tr -d "'")
+# The slug is the one WordPress.org derives from the plugin name; the main file keeps its name.
+SLUG="payplug-for-funnelkit-one-click-upsell"
+MAIN="payplug-funnelkit-connector"
+HEADER_VERSION=$(grep -oE "^ \* Version:[[:space:]]+[0-9][^[:space:]]*" "$MAIN.php" | grep -oE "[0-9][^[:space:]]*")
+CONST_VERSION=$(grep -oE "define\('PAYPLUG_FK_VERSION',[[:space:]]*'[^']+'" "$MAIN.php" | grep -oE "'[^']+'$" | tr -d "'")
 STABLE_TAG=$(grep -E "^Stable tag:" readme.txt | sed 's/^Stable tag:[[:space:]]*//')
 
 if [ "$HEADER_VERSION" != "$CONST_VERSION" ] || [ "$HEADER_VERSION" != "$STABLE_TAG" ]; then
