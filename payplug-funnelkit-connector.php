@@ -823,7 +823,8 @@ if (!function_exists('payplug_fk_try_lock')) {
         }
 
         $table = $wpdb->base_prefix . 'woocommerce_payplug_lock';
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // The table name is the module's lock table (a fixed name built from $wpdb->base_prefix); a short-lived lock must not be cached.
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter
         $older = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE payment_id = %s AND id < %d AND created > (NOW() - INTERVAL 120 SECOND) LIMIT 1", $key, $lock_id));
         if (!empty($older)) {
             \Payplug\PayplugWoocommerce\Model\Lock::delete_lock($lock_id);
