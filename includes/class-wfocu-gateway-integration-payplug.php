@@ -326,17 +326,17 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
     {
         $source_order = $this->get_source_order($order);
         if (!$source_order instanceof \WC_Order) {
-            throw new \Exception(__('Source order not found for the PayPlug charge.', 'payplug-funnelkit-connector'));
+            throw new \Exception(esc_html__('Source order not found for the PayPlug charge.', 'payplug-funnelkit-connector'));
         }
 
         $gateway = payplug_fk_get_gateway();
         if (null === $gateway || empty($gateway->payplug_api)) {
-            throw new \Exception(__('PayPlug gateway unavailable or not configured.', 'payplug-funnelkit-connector'));
+            throw new \Exception(esc_html__('PayPlug gateway unavailable or not configured.', 'payplug-funnelkit-connector'));
         }
 
         $token = $this->get_token($source_order);
         if (false === $token) {
-            throw new \Exception(__('No PayPlug card saved on the parent order.', 'payplug-funnelkit-connector'));
+            throw new \Exception(esc_html__('No PayPlug card saved on the parent order.', 'payplug-funnelkit-connector'));
         }
 
         // Montant + commande de référence pour l'API.
@@ -347,13 +347,13 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
             $charged_order = $source_order;
             $package       = WFOCU_Core()->data->get('_upsell_package');
             if (empty($package) || !isset($package['total'])) {
-                throw new \Exception(__('Upsell offer amount not found.', 'payplug-funnelkit-connector'));
+                throw new \Exception(esc_html__('Upsell offer amount not found.', 'payplug-funnelkit-connector'));
             }
             $amount = $this->to_payplug_amount($package['total']);
         }
 
         if ($amount <= 0) {
-            throw new \Exception(__('Invalid upsell amount.', 'payplug-funnelkit-connector'));
+            throw new \Exception(esc_html__('Invalid upsell amount.', 'payplug-funnelkit-connector'));
         }
 
         $return_url = esc_url_raw($charged_order->get_checkout_order_received_url());

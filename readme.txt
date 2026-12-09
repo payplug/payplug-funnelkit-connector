@@ -2,7 +2,7 @@
 Contributors: PayPlug
 Tags: payplug, funnelkit, upsell, woocommerce, payment
 Requires at least: 5.7
-Tested up to: 6.9
+Tested up to: 7.2
 Requires PHP: 7.2
 Requires Plugins: woocommerce
 Stable tag: 1.2.2
