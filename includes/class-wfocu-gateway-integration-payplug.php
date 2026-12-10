@@ -419,11 +419,19 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
             return false;
         }
 
-        // phpcs:ignore WordPress.Security.NonceVerification.Missing
-        $refund_input   = function_exists('wc_clean') ? wc_clean($_POST) : $_POST;
-        $transaction_id = isset($refund_input['txn_id']) ? (string) $refund_input['txn_id'] : (string) $order->get_transaction_id();
-        $amount_raw     = isset($refund_input['amt']) ? $refund_input['amt'] : '';
-        $offer_id       = isset($refund_input['offer_id']) ? (string) $refund_input['offer_id'] : '';
+        // This method runs inside FunnelKit's refund AJAX request
+        // (wp_ajax_wfocu_admin_refund_offer), which already checks this nonce.
+        // It is checked again here because the posted values are read below,
+        // together with the capability to edit orders.
+        if (!check_ajax_referer('wfocu_admin_refund_offer', 'nonce', false) || !current_user_can('edit_shop_orders')) {
+            payplug_fk_log('process_refund_offer: invalid nonce or missing permission, refund refused.');
+
+            return false;
+        }
+
+        $transaction_id = isset($_POST['txn_id']) ? sanitize_text_field(wp_unslash($_POST['txn_id'])) : (string) $order->get_transaction_id();
+        $amount_raw     = isset($_POST['amt']) ? sanitize_text_field(wp_unslash($_POST['amt'])) : '';
+        $offer_id       = isset($_POST['offer_id']) ? sanitize_text_field(wp_unslash($_POST['offer_id'])) : '';
 
         if (empty($transaction_id)) {
             return false;

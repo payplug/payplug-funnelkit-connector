@@ -779,14 +779,15 @@ function payplug_fk_fix_scheme_icons_css()
         return;
     }
 
-    printf(
-        '<style id="payplug-fk-scheme-icons-fix">'
-        . '.IntegratedPayment_scheme span:empty{display:block!important;}'
+    wp_register_style('payplug-fk-scheme-icons-fix', false, [], PAYPLUG_FK_VERSION);
+    wp_enqueue_style('payplug-fk-scheme-icons-fix');
+    wp_add_inline_style(
+        'payplug-fk-scheme-icons-fix',
+        '.IntegratedPayment_scheme span:empty{display:block!important;}'
         . '.IntegratedPayment_scheme input{display:none!important;}'
-        . '</style>'
     );
 }
-add_action('wp_head', 'payplug_fk_fix_scheme_icons_css', 100);
+add_action('wp_enqueue_scripts', 'payplug_fk_fix_scheme_icons_css', 100);
 
 /* =========================================================================
  *  6. DOUBLE-SUBMIT GUARD (double click on "Place order")
@@ -881,7 +882,7 @@ if (!function_exists('payplug_fk_release_lock')) {
  */
 function payplug_fk_print_double_submit_guard_js()
 {
-    if (is_admin() || !function_exists('wp_print_inline_script_tag')) {
+    if (is_admin()) {
         return;
     }
 
@@ -966,7 +967,9 @@ function payplug_fk_print_double_submit_guard_js()
 })();
 JS;
 
-    wp_print_inline_script_tag($js, ['id' => 'payplug-fk-double-submit-guard']);
+    wp_register_script('payplug-fk-double-submit-guard', false, ['jquery'], PAYPLUG_FK_VERSION, true);
+    wp_enqueue_script('payplug-fk-double-submit-guard');
+    wp_add_inline_script('payplug-fk-double-submit-guard', $js);
 }
 
 /**
@@ -1028,7 +1031,7 @@ function payplug_fk_bootstrap()
     add_action('wfocu_after_normalize_order_status', 'payplug_fk_replay_held_ipn', 10, 2);
 
     // 6. Double-click guard (browser + server).
-    add_action('wp_footer', 'payplug_fk_print_double_submit_guard_js', 100);
+    add_action('wp_enqueue_scripts', 'payplug_fk_print_double_submit_guard_js', 100);
     add_action('woocommerce_checkout_process', 'payplug_fk_guard_duplicate_checkout', 1);
 
     // Instancie l'intégration (enregistre ses propres hooks WFOCU).
