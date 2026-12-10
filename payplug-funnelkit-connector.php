@@ -10,7 +10,7 @@
  * Requires PHP:      7.2
  * Requires at least: 5.7
  * Requires Plugins:  woocommerce
- * Text Domain:       payplug-for-funnelkit-one-click-upsell
+ * Text Domain:       payplug-funnelkit-connector
  *
  * ---------------------------------------------------------------------------
  *  JOURNAL — validé de bout en bout en environnement QA le 14/09/2026
@@ -987,7 +987,7 @@ function payplug_fk_guard_duplicate_checkout()
 
     if (false === $lock_id) {
         payplug_fk_log('Duplicate checkout request refused (same customer and cart already being processed).');
-        wc_add_notice(__('Your order is already being processed. Please wait.', 'payplug-for-funnelkit-one-click-upsell'), 'error');
+        wc_add_notice(__('Your order is already being processed. Please wait.', 'payplug-funnelkit-connector'), 'error');
 
         return;
     }
@@ -1051,6 +1051,6 @@ add_action('admin_notices', function () {
         return;
     }
     echo '<div class="notice notice-warning"><p><strong>Payplug for FunnelKit One-Click Upsell</strong> : ';
-    echo esc_html__('FunnelKit One-Click Upsells and/or the PayPlug WooCommerce plugin are not active. The connector stays inactive.', 'payplug-for-funnelkit-one-click-upsell');
+    echo esc_html__('FunnelKit One-Click Upsells and/or the PayPlug WooCommerce plugin are not active. The connector stays inactive.', 'payplug-funnelkit-connector');
     echo '</p></div>';
 });
