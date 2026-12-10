@@ -1,0 +1,12 @@
+{
+    "name": "payplug/payplug-funnelkit-connector",
+    "description": "Payplug for FunnelKit One-Click Upsell (WordPress plugin)",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "require-dev": {
+        "phpunit/phpunit": "^8.5 || ^9.6"
+    },
+    "scripts": {
+        "test": "phpunit"
+    }
+}

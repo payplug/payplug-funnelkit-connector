@@ -1,3 +1,6 @@
 SPEC-TECHNIQUE.md
 .idea/
 dist/
+
+/vendor/
+.phpunit.result.cache

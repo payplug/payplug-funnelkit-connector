@@ -119,3 +119,14 @@ leaves no trace in your PayPlug or FunnelKit configuration.
 - **WordPress.org release:** the CI zip contains a baked `.env` and `mu-plugins/`, which WordPress.org does not accept. Build the clean zip with `bin/build-wporg-zip.sh` (output: `dist/payplug-funnelkit-connector-<version>.zip`), check the `Contributors:` and `Tested up to:` lines of `readme.txt`, and submit that zip.
 - Release checklist: bump the version in the plugin header **and** in `PAYPLUG_FK_VERSION`, update `CHANGELOG.md`, merge to `main` through a reviewed pull request, take the production zip from the CI.
 - Test with the PayPlug module QA build, round amounts, and one click on "Place order" per test.
+
+## Unit tests
+
+`tests/` holds PHPUnit tests that run without WordPress, on small doubles of WordPress, WooCommerce, FunnelKit and the Payplug module (`tests/bootstrap.php`). They cover the lock, the server-side double-submit guard, the live payment confirmation, the upsell charge lock and the refund checks.
+
+```bash
+composer install
+composer test
+```
+
+They check the connector logic only. They do not replace a real checkout and upsell test on a QA site. The IPN hold (`payplug_fk_maybe_hold_ipn`) reads `php://input` and is not covered.
