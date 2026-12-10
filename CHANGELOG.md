@@ -9,6 +9,10 @@
 - `readme.txt` in WordPress.org format.
 - `bin/build-wporg-zip.sh` builds a clean zip (no `.env`, no `mu-plugins/`, no dev files); `bin/` and `dist/` are left out of the CI zips.
 
+### Unit tests
+
+- PHPUnit tests in `tests/` (24 tests, no WordPress needed), run with `composer test`. They are left out of the release zips.
+
 ### Texts translated to English
 
 - Plugin header description, every translatable string (admin notice, order notes, upsell error messages) and every `PayPlug FK connector:` log message.
