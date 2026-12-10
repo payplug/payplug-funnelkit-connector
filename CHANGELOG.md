@@ -35,6 +35,9 @@ Fix, two independent layers, no change to the Payplug module:
 - Upsell charge: a lock per order and offer (same lock table as the Payplug module, key `fkup_<order>_<offer>`) is taken before the charge and released in `finally`, so a double click or a replayed request on "Accept offer" cannot charge the saved card twice. A request that does not get the lock is declined without any charge attempt. The Payplug module's own lock protects an existing payment id (IPN and return), not the creation of this charge.
 - IPN hold: the hold now depends on the 30 minute transient only (`PAYPLUG_FK_HOLD_IPN_TTL`), no longer on the permanent `_wfocu_funnel_id` meta. The status change to "funnel running" happens only after the payment of the order is read again at Payplug and is paid; the unauthenticated notification body is used only to find the order.
 - Live payment confirmation: the Payplug payment must match the order (order id, currency, amount) before the order is completed, and the completion takes the same lock as the module's IPN processing (key: the payment id). If the IPN is still running after 3 seconds, the order is completed here anyway, so the customer still reaches the offer.
+- Upsell refund: `process_refund_offer()` checks the same nonce (`wfocu_admin_refund_offer`, field `nonce`) and capability (`manage_woocommerce`) as FunnelKit's refund AJAX handler, and reads each posted value with `sanitize_text_field( wp_unslash() )`. Tested with a real refund of an upsell charge on the Payplug QA platform.
+- Inline style and script are registered with the WordPress enqueue API (`wp_add_inline_style`, `wp_add_inline_script`).
+- The unit tests run in CI (`unit-tests` job in `.github/workflows/ci.yml`).
 
 ### Fix: restore the validated 1.2.1 code as the baseline of `develop`
 

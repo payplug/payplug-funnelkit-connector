@@ -420,10 +420,11 @@ class WFOCU_Gateway_Integration_Payplug extends WFOCU_Gateway
         }
 
         // This method runs inside FunnelKit's refund AJAX request
-        // (wp_ajax_wfocu_admin_refund_offer), which already checks this nonce.
-        // It is checked again here because the posted values are read below,
-        // together with the capability to edit orders.
-        if (!check_ajax_referer('wfocu_admin_refund_offer', 'nonce', false) || !current_user_can('edit_shop_orders')) {
+        // (wp_ajax_wfocu_admin_refund_offer), which already checks the nonce
+        // 'wfocu_admin_refund_offer' (field 'nonce') and the capability
+        // 'manage_woocommerce'. Both are checked again here, with the same
+        // names, because the posted values are read below.
+        if (!check_ajax_referer('wfocu_admin_refund_offer', 'nonce', false) || !current_user_can('manage_woocommerce')) {
             payplug_fk_log('process_refund_offer: invalid nonce or missing permission, refund refused.');
 
             return false;
