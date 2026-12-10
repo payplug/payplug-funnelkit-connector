@@ -24,7 +24,7 @@ Fix, two independent layers, no change to the Payplug module:
 
 - Browser: a second form submit within 1.5 seconds is swallowed before the Payplug validation runs (a second validation while the first payment is being paid left the page stuck), and `IntegratedPayment.getPayment()` is wrapped; a second call within 10 seconds is ignored unless the first attempt ended in an error (payment error, failed request, WooCommerce checkout error, page shown again from the browser history). The patch is retried for 20 seconds if `IntegratedPayment` is defined after the script.
 - Server: a short lock per customer session and cart on `woocommerce_checkout_process` refuses a second Payplug checkout request while the first one runs; released at the end of the request. Only the lowest lock id wins, a refused request deletes its own row, and a row older than 2 minutes is ignored (a killed worker never blocks a customer). The posted payment method is read with `wc_get_post_data_by_key()` (no direct `$_POST` access).
-- Requires WordPress 5.7 (`wp_print_inline_script_tag`).
+- The inline script and style are registered with `wp_register_script()` / `wp_add_inline_script()` and `wp_register_style()` / `wp_add_inline_style()` (WordPress.org review). Requires WordPress 5.7.
 
 ### Review fixes (PR review)
 
