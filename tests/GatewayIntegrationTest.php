@@ -57,6 +57,16 @@ final class GatewayIntegrationTest extends FkTestCase
         $this->assertSame(1000, $this->api()->refunds[0][1]['amount']);
     }
 
+    public function testRefundUsesTheNonceAndCapabilityNamesOfFunnelKit()
+    {
+        $_POST = ['txn_id' => 'pay_9', 'amt' => '10'];
+
+        $this->gateway()->process_refund_offer(new WC_Order(50, '25.00'));
+
+        $this->assertSame([['wfocu_admin_refund_offer', 'nonce']], $GLOBALS['fk_test']['nonce_calls']);
+        $this->assertSame(['manage_woocommerce'], $GLOBALS['fk_test']['cap_calls']);
+    }
+
     protected function tearDown(): void
     {
         $_POST = [];

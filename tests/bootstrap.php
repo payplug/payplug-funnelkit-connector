@@ -26,6 +26,8 @@ function fk_test_reset()
         'now'        => 1000000,
         'gateway'    => null,
         'notes'      => [],
+        'nonce_calls' => [],
+        'cap_calls'  => [],
     ];
     FakeLock::$rows = [];
     FakeLock::$next = 1;
@@ -42,8 +44,20 @@ function esc_html__($text) { return $text; }
 function absint($v) { return abs((int) $v); }
 function wp_unslash($v) { return is_array($v) ? array_map('wp_unslash', $v) : stripslashes((string) $v); }
 function sanitize_text_field($v) { return trim(strip_tags((string) $v)); }
-function check_ajax_referer() { return $GLOBALS['fk_test']['nonce_ok']; }
-function current_user_can() { return $GLOBALS['fk_test']['can']; }
+// The doubles only accept the exact names FunnelKit uses (class-wfocu-ajax-controller.php):
+// nonce action 'wfocu_admin_refund_offer', field 'nonce', capability 'manage_woocommerce'.
+function check_ajax_referer($action = -1, $field = false)
+{
+    $GLOBALS['fk_test']['nonce_calls'][] = [$action, $field];
+
+    return $GLOBALS['fk_test']['nonce_ok'] && 'wfocu_admin_refund_offer' === $action && 'nonce' === $field;
+}
+function current_user_can($cap)
+{
+    $GLOBALS['fk_test']['cap_calls'][] = $cap;
+
+    return $GLOBALS['fk_test']['can'] && 'manage_woocommerce' === $cap;
+}
 function wc_get_post_data_by_key($key) { return 'payment_method' === $key ? $GLOBALS['fk_test']['method'] : ''; }
 function wc_add_notice($message, $type = 'success') { $GLOBALS['fk_test']['notices'][] = [$type, $message]; }
 function wc_get_order($id) { return $GLOBALS['fk_test']['orders'][$id] ?? false; }
