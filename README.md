@@ -49,7 +49,7 @@ Technical compatibility: WordPress 5.7 or later, WooCommerce 5.5 or later, PHP 7
 
 ## Installation
 
-1. Upload the `payplug-funnelkit-connector/` folder to `wp-content/plugins/`
+1. Upload the plugin folder to `wp-content/plugins/` (from WordPress.org: `payplug-for-funnelkit-one-click-upsell/`; from GitHub: `payplug-funnelkit-connector/`). Only one of the two can be active; if the GitHub copy is active, the WordPress.org copy stays inactive and shows a notice
    on your WordPress install.
 2. Activate **"Payplug for FunnelKit One-Click Upsell"** from the
    **Plugins** menu.
