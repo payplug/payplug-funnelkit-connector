@@ -11,7 +11,7 @@ define('MINUTE_IN_SECONDS', 60);
 
 /* ----------------------------- WordPress ----------------------------- */
 
-$GLOBALS['fk_test'] = [];
+$GLOBALS['fk_test'] = ['options' => [], 'site_options' => []];
 
 function fk_test_reset()
 {
@@ -28,6 +28,8 @@ function fk_test_reset()
         'notes'      => [],
         'nonce_calls' => [],
         'cap_calls'  => [],
+        'options'    => [],
+        'site_options' => [],
     ];
     FakeLock::$rows = [];
     FakeLock::$next = 1;
@@ -62,6 +64,9 @@ function wc_get_post_data_by_key($key) { return 'payment_method' === $key ? $GLO
 function wc_add_notice($message, $type = 'success') { $GLOBALS['fk_test']['notices'][] = [$type, $message]; }
 function wc_get_order($id) { return $GLOBALS['fk_test']['orders'][$id] ?? false; }
 function usleep_fast() {}
+function plugin_basename($file) { return basename(dirname($file)) . '/' . basename($file); }
+function get_option($name, $default = false) { return $GLOBALS['fk_test']['options'][$name] ?? $default; }
+function get_site_option($name, $default = false) { return $GLOBALS['fk_test']['site_options'][$name] ?? $default; }
 
 class FakeWpdb
 {
